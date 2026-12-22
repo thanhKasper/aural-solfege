@@ -10,7 +10,7 @@ Requires JDK 25 (enforced by `maven-enforcer-plugin`). There is no Maven wrapper
 docker compose up -d                 # PostgreSQL 16 on :5432 (solfege-db / solfege / 123456)
 mvn clean package                    # build + tests; also generates gRPC stubs from src/main/proto
 mvn spring-boot:run                  # HTTP :8080, gRPC server :9090
-mvn test                             # no DB needed (unit tests + one @JsonTest slice)
+mvn test                             # no DB needed (unit tests, a @JsonTest slice, a Spring Security web test)
 mvn test -Dtest=PersistedJsonCompatibilityTest               # single class
 mvn test -Dtest=PersistedJsonCompatibilityTest#seededSingleIntervalExerciseStillDeserializes
 ```
@@ -29,10 +29,10 @@ Hexagonal architecture with two bounded contexts under `vn.ktt`, each split into
 - **Cross-context calls go over gRPC, even though both contexts run in one process.** `eartraining` defines the outbound port `IIntervalComparisonPort`. `GrpcIntervalComparisonClient` implements it and calls `SoundGrpcService` on `localhost:9090` (contract: `src/main/proto/sound_service.proto`). The call happens inside `IntervalSoundComparisonStepContextMapper`, when a step is mapped to its DTO. So a gRPC failure shows up as an error from the session endpoints. The client maps `MusicalInterval` to notation with a `switch`, so that switch must be updated whenever the enum changes.
 - Known coupling leak: the `IMusicalEntityFactory` bean is declared in `eartraining`'s `DomainServiceConfig`, but only `music` classes use it. It belongs in `MusicalDomainServiceConfig`.
 - Domain classes have no Spring annotations. Domain services and guards are wired as `@Bean`s in `infrastructure/config`. `application/*UseCase` implements `application/inbound/I*Port`. Domain repository interfaces are implemented by `infrastructure/persistence/gateway/*Repository`, which wraps Spring Data `*JpaRepository`.
-- Error handling: `eartraining`'s `ApiExceptionHandler` (`@RestControllerAdvice`) maps `NotFoundException` → 404, `IllegalArgumentException` → 400, `IllegalStateException` → 409. Transactions are still not implemented (no `@Transactional`).
+- Error handling: `eartraining`'s `ApiExceptionHandler` (`@RestControllerAdvice`) maps `NotFoundException` → 404, `IllegalArgumentException` → 400, `IllegalStateException` → 409. Use cases are not transactional: the only `@Transactional` is on `PracticeSessionJpaRepository.deleteBySessionIdAndLearnerId`.
   - Don't add per-controller `try/catch` or ad-hoc status mapping; extend the advice.
   - Keep throwing plain `IllegalArgumentException`/`IllegalStateException` from the domain. Don't put Spring exceptions or HTTP concerns there.
-  - If a use case writes to more than one repository, call it out: without `@Transactional` the writes are not atomic.
+  - If a use case writes to more than one repository, call it out: without `@Transactional` on the use case the writes are not atomic.
 
 ### Authorization
 
